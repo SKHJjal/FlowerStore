@@ -1,0 +1,1524 @@
+================================================================================
+MERGE REPORT
+================================================================================
+Generated at: Mon Jun 15 07:09:23 PM EEST 2026
+Command executed: /home/acer/.local/bin/merge --output ConfectioneryStore_FullCode.txt --ignore bin obj lib --extension cs cshtml json csproj resx css js
+================================================================================
+
+################################################################################
+START OF FILE: ./appsettings.Development.json
+################################################################################
+
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  }
+}
+
+END OF FILE: ./appsettings.Development.json
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./appsettings.json
+################################################################################
+
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "AllowedHosts": "*",
+  "ConnectionStrings": {
+    "DefaultConnection": "Data Source=Flowers.db"
+  }
+}
+
+END OF FILE: ./appsettings.json
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Controllers/AccountController.cs
+################################################################################
+
+using FlowerStore.Models;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FlowerStore.Controllers;
+
+public class AccountController : Controller
+{
+    private readonly UserManager<IdentityUser> _userManager;
+    private readonly SignInManager<IdentityUser> _signInManager;
+
+    public AccountController(UserManager<IdentityUser> userManager, SignInManager<IdentityUser> signInManager)
+    {
+        _userManager = userManager;
+        _signInManager = signInManager;
+    }
+
+    [HttpGet]
+    public IActionResult Register() => View();
+
+    [HttpPost]
+    public async Task<IActionResult> Register(RegisterViewModel model)
+    {
+        if (ModelState.IsValid)
+        {
+            var user = new IdentityUser { UserName = model.Email, Email = model.Email };
+            var result = await _userManager.CreateAsync(user, model.Password);
+
+            if (result.Succeeded)
+            {
+                await _signInManager.SignInAsync(user, isPersistent: false);
+                return RedirectToAction("Index", "Flowers");
+            }
+
+            foreach (var error in result.Errors)
+                ModelState.AddModelError(string.Empty, error.Description);
+        }
+        return View(model);
+    }
+
+    [HttpGet]
+    public IActionResult Login() => View();
+
+    [HttpPost]
+    public async Task<IActionResult> Login(LoginViewModel model)
+    {
+        if (ModelState.IsValid)
+        {
+            var result = await _signInManager.PasswordSignInAsync(model.Email, model.Password, model.RememberMe, false);
+            if (result.Succeeded) return RedirectToAction("Index", "Flowers");
+            
+            ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+        }
+        return View(model);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Logout()
+    {
+        await _signInManager.SignOutAsync();
+        return RedirectToAction("Index", "Flowers");
+    }
+}
+
+END OF FILE: ./Controllers/AccountController.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Controllers/ChatController.cs
+################################################################################
+
+using FlowerStore.Models;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FlowerStore.Controllers;
+
+public class ChatController : Controller
+{
+    public IActionResult Index()
+    {
+        var history = ChatStore.GetHistory();
+        return View(history);
+    }
+}
+
+END OF FILE: ./Controllers/ChatController.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Controllers/FlowersController.cs
+################################################################################
+
+using FlowerStore.Data;
+using FlowerStore.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
+
+namespace FlowerStore.Controllers;
+
+public class FlowersController : Controller
+{
+    private readonly FlowerDbContext _context;
+    private const int PageSize = 3;
+
+    public FlowersController(FlowerDbContext context)
+    {
+        _context = context;
+    }
+
+    [AllowAnonymous]
+    public async Task<IActionResult> Index(string searchString, int? categoryId, int page = 1)
+    {
+        var query = _context.Flowers.Include(f => f.Category).AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(searchString))
+        {
+            query = query.Where(f => f.Name.ToLower().Contains(searchString.ToLower()));
+        }
+
+        if (categoryId.HasValue)
+        {
+            query = query.Where(f => f.CategoryId == categoryId.Value);
+        }
+
+        int totalItems = await query.CountAsync();
+        int totalPages = (int)Math.Ceiling(totalItems / (double)PageSize);
+        int currentPage = page < 1 ? 1 : (page > totalPages && totalPages > 0 ? totalPages : page);
+
+        var paginatedFlowers = await query
+            .OrderBy(f => f.Name)
+            .Skip((currentPage - 1) * PageSize)
+            .Take(PageSize)
+            .ToListAsync();
+
+        var viewModel = new FlowersIndexViewModel
+        {
+            Flowers = paginatedFlowers,
+            Categories = new SelectList(await _context.Categories.ToListAsync(), "Id", "Name", categoryId),
+            SelectedCategoryId = categoryId,
+            SearchString = searchString,
+            CurrentPage = currentPage,
+            TotalPages = totalPages
+        };
+
+        return View(viewModel);
+    }
+
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetFlowersJson(string searchString, int? categoryId)
+    {
+        var query = _context.Flowers.Include(f => f.Category).AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(searchString))
+        {
+            query = query.Where(f => f.Name.ToLower().Contains(searchString.ToLower()));
+        }
+
+        if (categoryId.HasValue)
+        {
+            query = query.Where(f => f.CategoryId == categoryId.Value);
+        }
+
+        var results = await query
+            .OrderBy(f => f.Name)
+            .Select(f => new {
+                f.Id,
+                f.Name,
+                f.Price,
+                f.Description,
+                CategoryName = f.Category != null ? f.Category.Name : "N/A"
+            })
+            .ToListAsync();
+
+        return Json(results);
+    }
+
+    [AllowAnonymous]
+    public async Task<IActionResult> Details(int? id)
+    {
+        if (id == null) return NotFound();
+
+        var flower = await _context.Flowers
+            .Include(f => f.Category)
+            .FirstOrDefaultAsync(m => m.Id == id);
+
+        if (flower == null) return NotFound();
+
+        return View(flower);
+    }
+
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Create()
+    {
+        ViewBag.CategoryId = new SelectList(await _context.Categories.ToListAsync(), "Id", "Name");
+        return View();
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Admin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create([Bind("Id,Name,Price,Description,CategoryId")] Flower flower)
+    {
+        if (ModelState.IsValid)
+        {
+            _context.Add(flower);
+            await _context.SaveChangesAsync();
+            return RedirectToAction(nameof(Index));
+        }
+        ViewBag.CategoryId = new SelectList(await _context.Categories.ToListAsync(), "Id", "Name", flower.CategoryId);
+        return View(flower);
+    }
+
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Edit(int? id)
+    {
+        if (id == null) return NotFound();
+
+        var flower = await _context.Flowers.FindAsync(id);
+        if (flower == null) return NotFound();
+        
+        ViewBag.CategoryId = new SelectList(await _context.Categories.ToListAsync(), "Id", "Name", flower.CategoryId);
+        return View(flower);
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Admin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(int id, [Bind("Id,Name,Price,Description,CategoryId")] Flower flower)
+    {
+        if (id != flower.Id) return NotFound();
+
+        if (ModelState.IsValid)
+        {
+            try
+            {
+                _context.Update(flower);
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                if (!FlowerExists(flower.Id)) return NotFound();
+                throw;
+            }
+            return RedirectToAction(nameof(Index));
+        }
+        ViewBag.CategoryId = new SelectList(await _context.Categories.ToListAsync(), "Id", "Name", flower.CategoryId);
+        return View(flower);
+    }
+
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Delete(int? id)
+    {
+        if (id == null) return NotFound();
+
+        var flower = await _context.Flowers
+            .Include(f => f.Category)
+            .FirstOrDefaultAsync(m => m.Id == id);
+
+        if (flower == null) return NotFound();
+
+        return View(flower);
+    }
+
+    [HttpPost, ActionName("Delete")]
+    [Authorize(Roles = "Admin")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteConfirmed(int id)
+    {
+        var flower = await _context.Flowers.FindAsync(id);
+        if (flower != null)
+        {
+            _context.Flowers.Remove(flower);
+        }
+
+        await _context.SaveChangesAsync();
+        return RedirectToAction(nameof(Index));
+    }
+
+    private bool FlowerExists(int id)
+    {
+        return _context.Flowers.Any(e => e.Id == id);
+    }
+}
+
+END OF FILE: ./Controllers/FlowersController.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Controllers/HomeController.cs
+################################################################################
+
+using System.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using FlowerStore.Models;
+
+namespace FlowerStore.Controllers;
+
+public class HomeController : Controller
+{
+    private readonly ILogger<HomeController> _logger;
+
+    public HomeController(ILogger<HomeController> logger)
+    {
+        _logger = logger;
+    }
+
+    public IActionResult Index()
+    {
+        return View();
+    }
+
+    public IActionResult Privacy()
+    {
+        return View();
+    }
+
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public IActionResult Error()
+    {
+        return View(new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
+    }
+}
+
+END OF FILE: ./Controllers/HomeController.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Controllers/LanguageController.cs
+################################################################################
+
+using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FlowerStore.Controllers;
+
+public class LanguageController : Controller
+{
+    [HttpPost]
+    public IActionResult SetLanguage(string culture, string returnUrl)
+    {
+        Response.Cookies.Append(
+            CookieRequestCultureProvider.DefaultCookieName,
+            CookieRequestCultureProvider.MakeCookieValue(new RequestCulture(culture)),
+            new CookieOptions { Expires = DateTimeOffset.UtcNow.AddYears(1) }
+        );
+
+        if (string.IsNullOrEmpty(returnUrl) || !Url.IsLocalUrl(returnUrl))
+        {
+            returnUrl = "~/";
+        }
+
+        return LocalRedirect(returnUrl);
+    }
+}
+
+END OF FILE: ./Controllers/LanguageController.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Data/FlowerDbContext.cs
+################################################################################
+
+using FlowerStore.Models;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace FlowerStore.Data;
+
+public class FlowerDbContext : IdentityDbContext<IdentityUser>
+{
+    public FlowerDbContext(DbContextOptions<FlowerDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<Flower> Flowers => Set<Flower>();
+    public DbSet<Category> Categories => Set<Category>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<Category>().HasData(
+            new Category { Id = 1, Name = "Roses" },
+            new Category { Id = 2, Name = "Bouquets" },
+            new Category { Id = 3, Name = "Indoor Plants" }
+        );
+
+        modelBuilder.Entity<Flower>().HasData(
+            new Flower { Id = 1, CategoryId = 1, Name = "Red Roses", Price = 45.00m, Description = "Classic deep red roses." },
+            new Flower { Id = 2, CategoryId = 2, Name = "White Lilies", Price = 60.00m, Description = "Elegant white bouquet." },
+            new Flower { Id = 3, CategoryId = 2, Name = "Sweet Tulips", Price = 35.00m, Description = "Spring fresh tulips." },
+            new Flower { Id = 4, CategoryId = 3, Name = "Orchid Pot", Price = 120.00m, Description = "Beautiful tropical orchid." }
+        );
+    }
+}
+
+END OF FILE: ./Data/FlowerDbContext.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./FlowerStore.csproj
+################################################################################
+
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="8.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.12">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.12">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>
+
+END OF FILE: ./FlowerStore.csproj
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Hubs/ChatHub.cs
+################################################################################
+
+using FlowerStore.Models;
+using Microsoft.AspNetCore.SignalR;
+
+namespace FlowerStore.Hubs;
+
+public class ChatHub : Hub
+{
+    public async Task SendMessage(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        string senderIdentity = Context.User?.Identity?.Name ?? "Guest";
+
+        ChatStore.AddMessage(senderIdentity, message);
+
+        await Clients.All.SendAsync("ReceiveMessage", senderIdentity, message);
+    }
+}
+
+END OF FILE: ./Hubs/ChatHub.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Models/AccountViewModels.cs
+################################################################################
+
+using System.ComponentModel.DataAnnotations;
+
+namespace FlowerStore.Models;
+
+public class RegisterViewModel
+{
+    [Required]
+    [EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    [DataType(DataType.Password)]
+    public string Password { get; set; } = string.Empty;
+
+    [DataType(DataType.Password)]
+    [Display(Name = "Confirm Password")]
+    [Compare("Password", ErrorMessage = "Passwords do not match.")]
+    public string ConfirmPassword { get; set; } = string.Empty;
+}
+
+public class LoginViewModel
+{
+    [Required]
+    [EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    [DataType(DataType.Password)]
+    public string Password { get; set; } = string.Empty;
+
+    [Display(Name = "Remember me?")]
+    public bool RememberMe { get; set; }
+}
+
+END OF FILE: ./Models/AccountViewModels.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Models/ChatMessage.cs
+################################################################################
+
+namespace FlowerStore.Models;
+
+public class ChatMessage
+{
+    public int Id { get; set; }
+    public string User { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public DateTime Timestamp { get; set; } = DateTime.Now;
+}
+
+END OF FILE: ./Models/ChatMessage.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Models/ChatStore.cs
+################################################################################
+
+using System.Collections.Concurrent;
+
+namespace FlowerStore.Models;
+
+public static class ChatStore
+{
+    private static readonly ConcurrentQueue<ChatMessage> _messages = new();
+    private const int MaxMessages = 50;
+
+    public static void AddMessage(string user, string message)
+    {
+        var msg = new ChatMessage
+        {
+            User = user,
+            Message = message,
+            Timestamp = DateTime.Now
+        };
+
+        _messages.Enqueue(msg);
+
+        while (_messages.Count > MaxMessages)
+        {
+            _messages.TryDequeue(out _);
+        }
+    }
+
+    public static List<ChatMessage> GetHistory()
+    {
+        return _messages.ToList();
+    }
+}
+
+END OF FILE: ./Models/ChatStore.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Models/ErrorViewModel.cs
+################################################################################
+
+namespace FlowerStore.Models;
+
+public class ErrorViewModel
+{
+    public string? RequestId { get; set; }
+
+    public bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+}
+
+END OF FILE: ./Models/ErrorViewModel.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Models/FlowerModels.cs
+################################################################################
+
+using System.ComponentModel.DataAnnotations;
+
+namespace FlowerStore.Models;
+
+public class Category
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public ICollection<Flower> Flowers { get; set; } = new List<Flower>();
+}
+
+public class Flower
+{
+    public int Id { get; set; }
+
+    [Required(ErrorMessage = "Назва обов'язкова")]
+    [StringLength(100, MinimumLength = 3, ErrorMessage = "Назва має бути від 3 до 100 символів")]
+    public string Name { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "Ціна обов'язкова")]
+    [Range(0.01, 99999.99, ErrorMessage = "Ціна повинна бути більшою за 0")]
+    public decimal Price { get; set; }
+
+    [Required(ErrorMessage = "Опис обов'язковий")]
+    public string Description { get; set; } = string.Empty;
+
+    public int CategoryId { get; set; }
+    public Category? Category { get; set; }
+}
+
+END OF FILE: ./Models/FlowerModels.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Models/FlowersIndexViewModel.cs
+################################################################################
+
+using Microsoft.AspNetCore.Mvc.Rendering;
+
+namespace FlowerStore.Models;
+
+public class FlowersIndexViewModel
+{
+    public IEnumerable<Flower> Flowers { get; set; } = Enumerable.Empty<Flower>();
+    public SelectList? Categories { get; set; }
+    public int? SelectedCategoryId { get; set; }
+    public string? SearchString { get; set; }
+    public int CurrentPage { get; set; }
+    public int TotalPages { get; set; }
+}
+
+END OF FILE: ./Models/FlowersIndexViewModel.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Program.cs
+################################################################################
+
+using FlowerStore.Data;
+using FlowerStore.Hubs;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.Mvc.Razor;
+using Microsoft.EntityFrameworkCore;
+using System.Globalization;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddLocalization(options => options.ResourcesPath = "Resources");
+
+builder.Services.AddControllersWithViews()
+    .AddViewLocalization(LanguageViewLocationExpanderFormat.Suffix)
+    .AddDataAnnotationsLocalization();
+
+builder.Services.AddSignalR();
+
+builder.Services.AddDbContext<FlowerDbContext>(options =>
+    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+builder.Services.AddIdentity<IdentityUser, IdentityRole>(options => {
+    options.Password.RequireDigit = false;
+    options.Password.RequiredLength = 6;
+    options.Password.RequireNonAlphanumeric = false;
+    options.Password.RequireUppercase = false;
+})
+.AddEntityFrameworkStores<FlowerDbContext>()
+.AddDefaultTokenProviders();
+
+var app = builder.Build();
+
+var supportedCultures = new[] { "uk-UA", "en-US" };
+var localizationOptions = new RequestLocalizationOptions()
+    .SetDefaultCulture(supportedCultures[0])
+    .AddSupportedCultures(supportedCultures)
+    .AddSupportedUICultures(supportedCultures);
+
+app.UseRequestLocalization(localizationOptions);
+
+using (var scope = app.Services.CreateScope())
+{
+    var services = scope.ServiceProvider;
+    var context = services.GetRequiredService<FlowerDbContext>();
+    var userManager = services.GetRequiredService<UserManager<IdentityUser>>();
+    var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+
+    context.Database.EnsureCreated();
+
+    if (!await roleManager.RoleExistsAsync("Admin"))
+    {
+        await roleManager.CreateAsync(new IdentityRole("Admin"));
+    }
+
+    var adminEmail = "admin@flowerstore.com";
+    var adminUser = await userManager.FindByEmailAsync(adminEmail);
+
+    if (adminUser == null)
+    {
+        var admin = new IdentityUser { UserName = adminEmail, Email = adminEmail, EmailConfirmed = true };
+        var result = await userManager.CreateAsync(admin, "Admin123");
+        
+        if (result.Succeeded)
+        {
+            await userManager.AddToRoleAsync(admin, "Admin");
+        }
+    }
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Home/Error");
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+app.UseStaticFiles();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Flowers}/{action=Index}/{id?}");
+
+app.MapHub<ChatHub>("/chatHub");
+
+app.Run();
+
+END OF FILE: ./Program.cs
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Properties/launchSettings.json
+################################################################################
+
+﻿{
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  "iisSettings": {
+    "windowsAuthentication": false,
+    "anonymousAuthentication": true,
+    "iisExpress": {
+      "applicationUrl": "http://localhost:52559",
+      "sslPort": 44367
+    }
+  },
+  "profiles": {
+    "http": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "http://localhost:5150",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "applicationUrl": "https://localhost:7292;http://localhost:5150",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "IIS Express": {
+      "commandName": "IISExpress",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
+
+END OF FILE: ./Properties/launchSettings.json
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Resources/Views/Chat/Index.en-US.resx
+################################################################################
+
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ChatTitle" xml:space="preserve"><value>Flower Community Chat</value></data>
+  <data name="Placeholder" xml:space="preserve"><value>Share your thoughts...</value></data>
+  <data name="Send" xml:space="preserve"><value>Send</value></data>
+</root>
+
+END OF FILE: ./Resources/Views/Chat/Index.en-US.resx
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Resources/Views/Chat/Index.uk-UA.resx
+################################################################################
+
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="ChatTitle" xml:space="preserve"><value>Чат спільноти Квіткового Магазину</value></data>
+  <data name="Placeholder" xml:space="preserve"><value>Поділіться думками...</value></data>
+  <data name="Send" xml:space="preserve"><value>Надіслати</value></data>
+</root>
+
+END OF FILE: ./Resources/Views/Chat/Index.uk-UA.resx
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Resources/Views/Flowers/Index.en-US.resx
+################################################################################
+
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Catalog" xml:space="preserve"><value>Flower Catalogue</value></data>
+  <data name="AddNew" xml:space="preserve"><value>Add New Flower</value></data>
+  <data name="SearchLabel" xml:space="preserve"><value>Search</value></data>
+  <data name="CategoryLabel" xml:space="preserve"><value>Category</value></data>
+  <data name="ApplyFilters" xml:space="preserve"><value>Apply Filters</value></data>
+  <data name="Reset" xml:space="preserve"><value>Reset</value></data>
+  <data name="NameHeader" xml:space="preserve"><value>Name</value></data>
+  <data name="PriceHeader" xml:space="preserve"><value>Price</value></data>
+  <data name="ManageHeader" xml:space="preserve"><value>Manage</value></data>
+  <data name="AllCategories" xml:space="preserve"><value>All Categories</value></data>
+  <data name="Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Info" xml:space="preserve"><value>Info</value></data>
+  <data name="Delete" xml:space="preserve"><value>Del</value></data>
+</root>
+
+END OF FILE: ./Resources/Views/Flowers/Index.en-US.resx
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Resources/Views/Flowers/Index.uk-UA.resx
+################################################################################
+
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Catalog" xml:space="preserve"><value>Каталог квітів</value></data>
+  <data name="AddNew" xml:space="preserve"><value>Додати нову квітку</value></data>
+  <data name="SearchLabel" xml:space="preserve"><value>Пошук</value></data>
+  <data name="CategoryLabel" xml:space="preserve"><value>Категорія</value></data>
+  <data name="ApplyFilters" xml:space="preserve"><value>Застосувати</value></data>
+  <data name="Reset" xml:space="preserve"><value>Скинути</value></data>
+  <data name="NameHeader" xml:space="preserve"><value>Назва</value></data>
+  <data name="PriceHeader" xml:space="preserve"><value>Ціна</value></data>
+  <data name="ManageHeader" xml:space="preserve"><value>Керування</value></data>
+  <data name="AllCategories" xml:space="preserve"><value>Всі категорії</value></data>
+  <data name="Edit" xml:space="preserve"><value>Ред.</value></data>
+  <data name="Info" xml:space="preserve"><value>Інфо</value></data>
+  <data name="Delete" xml:space="preserve"><value>Вид.</value></data>
+</root>
+
+END OF FILE: ./Resources/Views/Flowers/Index.uk-UA.resx
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Resources/Views/Shared/_Layout.en-US.resx
+################################################################################
+
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Catalog" xml:space="preserve"><value>Catalog</value></data>
+  <data name="FooterNote" xml:space="preserve"><value>Freshness in every petal</value></data>
+</root>
+
+END OF FILE: ./Resources/Views/Shared/_Layout.en-US.resx
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Resources/Views/Shared/_Layout.uk-UA.resx
+################################################################################
+
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Catalog" xml:space="preserve"><value>Каталог</value></data>
+  <data name="FooterNote" xml:space="preserve"><value>Свіжість у кожній пелюстці</value></data>
+</root>
+
+END OF FILE: ./Resources/Views/Shared/_Layout.uk-UA.resx
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Chat/Index.cshtml
+################################################################################
+
+@using Microsoft.AspNetCore.Mvc.Localization
+@inject IViewLocalizer Localizer
+@model IEnumerable<FlowerStore.Models.ChatMessage>
+@{
+    ViewData["Title"] = Localizer["ChatTitle"];
+}
+
+<div class="container py-4">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card shadow border-0">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0">@Localizer["ChatTitle"]</h5>
+                </div>
+                <div class="card-body">
+                    <div id="chatWindow" class="bg-light border rounded p-3 mb-3" style="height: 400px; overflow-y: auto;">
+                        <ul id="messagesList" class="list-unstyled">
+                            @foreach (var msg in Model)
+                            {
+                                <li class="mb-2 pb-1 border-bottom">
+                                    <strong class="text-success me-2">@msg.User:</strong>
+                                    <span>@msg.Message</span>
+                                    <small class="text-muted d-block" style="font-size: 0.75rem;">@msg.Timestamp.ToString("g")</small>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+
+                    <div class="input-group">
+                        <input type="text" id="messageInput" class="form-control" placeholder="@Localizer["Placeholder"]" disabled />
+                        <button class="btn btn-success" id="sendButton" disabled>@Localizer["Send"]</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <script>
+        "use strict";
+
+        const connection = new signalR.HubConnectionBuilder()
+            .withUrl("/chatHub")
+            .withAutomaticReconnect()
+            .build();
+
+        const sendBtn = document.getElementById("sendButton");
+        const msgInput = document.getElementById("messageInput");
+        const msgList = document.getElementById("messagesList");
+        const chatWindow = document.getElementById("chatWindow");
+
+        const appendMessage = (user, message, time) => {
+            const li = document.createElement("li");
+            li.className = "mb-2 pb-1 border-bottom";
+            
+            const userSpan = document.createElement("strong");
+            userSpan.className = "text-success me-2";
+            userSpan.textContent = `${user}:`;
+
+            const textSpan = document.createElement("span");
+            textSpan.textContent = message;
+
+            const timeSmall = document.createElement("small");
+            timeSmall.className = "text-muted d-block";
+            timeSmall.style.fontSize = "0.75rem";
+            timeSmall.textContent = time;
+
+            li.appendChild(userSpan);
+            li.appendChild(textSpan);
+            li.appendChild(timeSmall);
+            msgList.appendChild(li);
+
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        };
+
+        connection.on("ReceiveMessage", (user, message) => {
+            appendMessage(user, message, new Date().toLocaleString());
+        });
+
+        connection.start().then(() => {
+            sendBtn.disabled = false;
+            msgInput.disabled = false;
+            msgInput.focus();
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }).catch(err => console.error(err.toString()));
+
+        const postMessage = () => {
+            const message = msgInput.value.trim();
+            if (message === "") return;
+
+            connection.invoke("SendMessage", message)
+                .then(() => msgInput.value = "")
+                .catch(err => console.error(err.toString()));
+        };
+
+        sendBtn.addEventListener("click", event => {
+            postMessage();
+            event.preventDefault();
+        });
+
+        msgInput.addEventListener("keypress", event => {
+            if (event.key === "Enter") {
+                postMessage();
+                event.preventDefault();
+            }
+        });
+    </script>
+}
+
+END OF FILE: ./Views/Chat/Index.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Flowers/Index.cshtml
+################################################################################
+
+@using Microsoft.AspNetCore.Mvc.Localization
+@inject IViewLocalizer Localizer
+@model FlowerStore.Models.FlowersIndexViewModel
+
+@{
+    ViewData["Title"] = Localizer["Catalog"];
+    bool isAdmin = User.IsInRole("Admin");
+}
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="display-6">@Localizer["Catalog"]</h1>
+        @if (isAdmin)
+        {
+            <a asp-action="Create" class="btn btn-success shadow-sm">@Localizer["AddNew"]</a>
+        }
+    </div>
+
+    <div class="card bg-light mb-4 shadow-sm">
+        <div class="card-body">
+            <form id="filterForm" asp-action="Index" method="get" class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label fw-bold">@Localizer["SearchLabel"]</label>
+                    <input type="text" id="ajaxSearch" name="searchString" value="@Model.SearchString" class="form-control" placeholder="..." />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">@Localizer["CategoryLabel"]</label>
+                    <select id="categoryFilter" name="categoryId" asp-items="Model.Categories" class="form-select">
+                        <option value="">@Localizer["AllCategories"]</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <button type="submit" class="btn btn-primary w-100">@Localizer["ApplyFilters"]</button>
+                </div>
+                <div class="col-md-2">
+                    <a asp-action="Index" class="btn btn-outline-secondary w-100">@Localizer["Reset"]</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <table class="table table-hover align-middle shadow-sm bg-white rounded">
+        <thead class="table-dark">
+            <tr>
+                <th>@Localizer["CategoryLabel"]</th>
+                <th>@Localizer["NameHeader"]</th>
+                <th>@Localizer["PriceHeader"]</th>
+                <th class="text-center">@Localizer["ManageHeader"]</th>
+            </tr>
+        </thead>
+        <tbody id="flowerTableBody">
+            @foreach (var flower in Model.Flowers) {
+            <tr>
+                <td><span class="badge bg-info text-dark">@(flower.Category?.Name ?? "N/A")</span></td>
+                <td class="fw-bold">@flower.Name</td>
+                <td class="text-success fw-bold">@flower.Price.ToString("C")</td>
+                <td class="text-center">
+                    <div class="btn-group btn-group-sm">
+                        @if (isAdmin)
+                        {
+                            <a asp-action="Edit" asp-route-id="@flower.Id" class="btn btn-outline-primary">@Localizer["Edit"]</a>
+                        }
+                        <a asp-action="Details" asp-route-id="@flower.Id" class="btn btn-outline-info">@Localizer["Info"]</a>
+                        @if (isAdmin)
+                        {
+                            <a asp-action="Delete" asp-route-id="@flower.Id" class="btn btn-outline-danger">@Localizer["Delete"]</a>
+                        }
+                    </div>
+                </td>
+            </tr>
+            }
+        </tbody>
+    </table>
+
+    <div id="paginationArea">
+        @if (Model.TotalPages > 1)
+        {
+            <nav aria-label="Page navigation" class="mt-4">
+                <ul class="pagination justify-content-center">
+                    @for (int i = 1; i <= Model.TotalPages; i++)
+                    {
+                        <li class="page-item @(i == Model.CurrentPage ? "active" : "")">
+                            <a class="page-link" asp-action="Index" 
+                               asp-route-page="@i" 
+                               asp-route-searchString="@Model.SearchString" 
+                               asp-route-categoryId="@Model.SelectedCategoryId">@i</a>
+                        </li>
+                    }
+                </ul>
+            </nav>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const searchInput = document.getElementById('ajaxSearch');
+        const categorySelect = document.getElementById('categoryFilter');
+        const tableBody = document.getElementById('flowerTableBody');
+        const paginationArea = document.getElementById('paginationArea');
+        const isAdmin = @isAdmin.ToString().ToLower();
+        
+        const strEdit = '@Localizer["Edit"]';
+        const strInfo = '@Localizer["Info"]';
+        const strDelete = '@Localizer["Delete"]';
+
+        let debounceTimer;
+
+        const performSearch = () => {
+            const searchString = searchInput.value.trim();
+            const categoryId = categorySelect.value;
+
+            if (searchString === "" && categoryId === "") {
+                window.location.href = '/Flowers';
+                return;
+            }
+
+            fetch(`/Flowers/GetFlowersJson?searchString=${encodeURIComponent(searchString)}&categoryId=${categoryId}`)
+                .then(response => response.json())
+                .then(data => {
+                    tableBody.innerHTML = '';
+                    paginationArea.style.display = 'none';
+
+                    data.forEach(item => {
+                        const row = document.createElement('tr');
+                        row.innerHTML = `
+                            <td><span class="badge bg-info text-dark">${item.categoryName}</span></td>
+                            <td class="fw-bold">${item.name}</td>
+                            <td class="text-success fw-bold">$${item.price.toFixed(2)}</td>
+                            <td class="text-center">
+                                <div class="btn-group btn-group-sm">
+                                    ${isAdmin ? `<a href="/Flowers/Edit/${item.id}" class="btn btn-outline-primary">${strEdit}</a>` : ''}
+                                    <a href="/Flowers/Details/${item.id}" class="btn btn-outline-info">${strInfo}</a>
+                                    ${isAdmin ? `<a href="/Flowers/Delete/${item.id}" class="btn btn-outline-danger">${strDelete}</a>` : ''}
+                                </div>
+                            </td>
+                        `;
+                        tableBody.appendChild(row);
+                    });
+                });
+        };
+
+        searchInput.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(performSearch, 300);
+        });
+
+        categorySelect.addEventListener('change', performSearch);
+    </script>
+}
+
+END OF FILE: ./Views/Flowers/Index.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Home/Index.cshtml
+################################################################################
+
+﻿@{
+    ViewData["Title"] = "Home Page";
+}
+
+<div class="text-center">
+    <h1 class="display-4">Welcome</h1>
+    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+</div>
+
+END OF FILE: ./Views/Home/Index.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Home/Privacy.cshtml
+################################################################################
+
+﻿@{
+    ViewData["Title"] = "Privacy Policy";
+}
+<h1>@ViewData["Title"]</h1>
+
+<p>Use this page to detail your site's privacy policy.</p>
+
+END OF FILE: ./Views/Home/Privacy.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Shared/Error.cshtml
+################################################################################
+
+﻿@model ErrorViewModel
+@{
+    ViewData["Title"] = "Error";
+}
+
+<h1 class="text-danger">Error.</h1>
+<h2 class="text-danger">An error occurred while processing your request.</h2>
+
+@if (Model.ShowRequestId)
+{
+    <p>
+        <strong>Request ID:</strong> <code>@Model.RequestId</code>
+    </p>
+}
+
+<h3>Development Mode</h3>
+<p>
+    Swapping to <strong>Development</strong> environment will display more detailed information about the error that occurred.
+</p>
+<p>
+    <strong>The Development environment shouldn't be enabled for deployed applications.</strong>
+    It can result in displaying sensitive information from exceptions to end users.
+    For local debugging, enable the <strong>Development</strong> environment by setting the <strong>ASPNETCORE_ENVIRONMENT</strong> environment variable to <strong>Development</strong>
+    and restarting the app.
+</p>
+
+END OF FILE: ./Views/Shared/Error.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Shared/_Layout.cshtml
+################################################################################
+
+@using Microsoft.AspNetCore.Mvc.Localization
+@inject IViewLocalizer Localizer
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - FlowerStore</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" />
+    <style>
+        body { display: flex; flex-direction: column; min-height: 100vh; }
+        main { flex: 1; }
+    </style>
+</head>
+<body>
+    <header>
+        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
+            <div class="container-fluid">
+                <a class="navbar-brand" asp-controller="Flowers" asp-action="Index">FlowerStore</a>
+                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                    <ul class="navbar-nav flex-grow-1">
+                        <li class="nav-item">
+                            <a class="nav-link text-dark" asp-controller="Flowers" asp-action="Index">@Localizer["Catalog"]</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link text-dark fw-bold" asp-controller="Chat" asp-action="Index">Chat</a>
+                        </li>
+                    </ul>
+                    <ul class="navbar-nav align-items-center">
+                        <li class="nav-item me-3">
+                            <form asp-controller="Language" asp-action="SetLanguage" method="post" class="d-flex align-items-center">
+                                <input type="hidden" name="returnUrl" value="@Context.Request.Path@Context.Request.QueryString" />
+                                <select name="culture" onchange="this.form.submit()" class="form-select form-select-sm" style="width: auto;">
+                                    <option value="uk-UA" selected="@(System.Globalization.CultureInfo.CurrentCulture.Name == "uk-UA")">UK</option>
+                                    <option value="en-US" selected="@(System.Globalization.CultureInfo.CurrentCulture.Name == "en-US")">EN</option>
+                                </select>
+                            </form>
+                        </li>
+                        @if (User.Identity?.IsAuthenticated ?? false)
+                        {
+                            <li class="nav-item"><span class="nav-link text-dark">Hello, @User.Identity.Name!</span></li>
+                            <li class="nav-item">
+                                <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
+                                    <button type="submit" class="btn btn-link nav-link text-dark border-0">Logout</button>
+                                </form>
+                            </li>
+                        }
+                        else
+                        {
+                            <li class="nav-item"><a class="nav-link text-dark" asp-controller="Account" asp-action="Register">Register</a></li>
+                            <li class="nav-item"><a class="nav-link text-dark" asp-controller="Account" asp-action="Login">Login</a></li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        </nav>
+    </header>
+    <div class="container">
+        <main role="main" class="pb-3">@RenderBody()</main>
+    </div>
+    <footer class="border-top footer text-muted bg-light py-3 mt-auto">
+        <div class="container text-center">&copy; @DateTime.Now.Year - FlowerStore - @Localizer["FooterNote"]</div>
+    </footer>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>
+
+END OF FILE: ./Views/Shared/_Layout.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Shared/_Layout.cshtml.css
+################################################################################
+
+﻿/* Please see documentation at https://learn.microsoft.com/aspnet/core/client-side/bundling-and-minification
+for details on configuring this project to bundle and minify static web assets. */
+
+a.navbar-brand {
+  white-space: normal;
+  text-align: center;
+  word-break: break-all;
+}
+
+a {
+  color: #0077cc;
+}
+
+.btn-primary {
+  color: #fff;
+  background-color: #1b6ec2;
+  border-color: #1861ac;
+}
+
+.nav-pills .nav-link.active, .nav-pills .show > .nav-link {
+  color: #fff;
+  background-color: #1b6ec2;
+  border-color: #1861ac;
+}
+
+.border-top {
+  border-top: 1px solid #e5e5e5;
+}
+.border-bottom {
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.box-shadow {
+  box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .05);
+}
+
+button.accept-policy {
+  font-size: 1rem;
+  line-height: inherit;
+}
+
+.footer {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  white-space: nowrap;
+  line-height: 60px;
+}
+
+END OF FILE: ./Views/Shared/_Layout.cshtml.css
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/Shared/_ValidationScriptsPartial.cshtml
+################################################################################
+
+﻿<script src="~/lib/jquery-validation/dist/jquery.validate.min.js"></script>
+<script src="~/lib/jquery-validation-unobtrusive/jquery.validate.unobtrusive.min.js"></script>
+
+END OF FILE: ./Views/Shared/_ValidationScriptsPartial.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/_ViewImports.cshtml
+################################################################################
+
+﻿@using FlowerStore
+@using FlowerStore.Models
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+
+END OF FILE: ./Views/_ViewImports.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./Views/_ViewStart.cshtml
+################################################################################
+
+﻿@{
+    Layout = "_Layout";
+}
+
+END OF FILE: ./Views/_ViewStart.cshtml
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./wwwroot/css/site.css
+################################################################################
+
+html {
+  font-size: 14px;
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 16px;
+  }
+}
+
+.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+}
+
+html {
+  position: relative;
+  min-height: 100%;
+}
+
+body {
+  margin-bottom: 60px;
+}
+END OF FILE: ./wwwroot/css/site.css
+--------------------------------------------------------------------------------
+
+
+################################################################################
+START OF FILE: ./wwwroot/js/site.js
+################################################################################
+
+﻿// Please see documentation at https://learn.microsoft.com/aspnet/core/client-side/bundling-and-minification
+// for details on configuring this project to bundle and minify static web assets.
+
+// Write your JavaScript code.
+
+END OF FILE: ./wwwroot/js/site.js
+--------------------------------------------------------------------------------
+

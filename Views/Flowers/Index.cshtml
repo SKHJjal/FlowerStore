@@ -1,0 +1,133 @@
+@using Microsoft.AspNetCore.Mvc.Localization
+@inject IViewLocalizer Localizer
+@model FlowerStore.Models.FlowersIndexViewModel
+
+@{
+    ViewData["Title"] = Localizer["Catalog"];
+    bool isAdmin = User.IsInRole("Admin");
+}
+
+<h1 class="mb-4" style="color: #8B5CF6;">@Localizer["Catalog"]</h1>
+
+@if (isAdmin) { <a asp-action="Create" class="btn btn-primary mb-3">@Localizer["AddNew"]</a> }
+
+<div class="card p-3 mb-4">
+    <form id="filterForm" asp-action="Index" method="get" class="row g-3">
+        <div class="col-md-6">
+            <input type="text" id="ajaxSearch" name="searchString" value="@Model.SearchString" class="form-control" placeholder="@Localizer["SearchLabel"]..." />
+        </div>
+        <div class="col-md-4">
+            <select id="categoryFilter" name="categoryId" asp-items="Model.Categories" class="form-select">
+                <option value="">@Localizer["AllCategories"]</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <a asp-action="Index" class="btn btn-outline-secondary w-100">@Localizer["Reset"]</a>
+        </div>
+    </form>
+</div>
+
+<table class="table text-white">
+    <thead style="border-bottom: 2px solid #8B5CF6;">
+        <tr>
+            <th>@Localizer["CategoryLabel"]</th>
+            <th>@Localizer["NameHeader"]</th>
+            <th>@Localizer["PriceHeader"]</th>
+            <th class="text-end">@Localizer["ManageHeader"]</th>
+        </tr>
+    </thead>
+    <tbody id="flowerTableBody">
+        @foreach (var item in Model.Flowers) {
+        <tr>
+            <td><span class="badge badge-sage text-white">@(item.Category?.Name ?? "N/A")</span></td>
+            <td>@item.Name</td>
+            <td class="text-cyan">@item.Price.ToString("C")</td>
+            <td class="text-end">
+                <div class="btn-group btn-group-sm">
+                    @if (isAdmin) { <a asp-action="Edit" asp-route-id="@item.Id" class="btn btn-outline-primary">@Localizer["Edit"]</a> }
+                    <a asp-action="Details" asp-route-id="@item.Id" class="btn btn-outline-info">@Localizer["Info"]</a>
+                    <a asp-action="Buy" asp-route-id="@item.Id" class="btn btn-outline-success">@Localizer["Buy"]</a>
+                    @if (isAdmin) { <a asp-action="Delete" asp-route-id="@item.Id" class="btn btn-outline-danger">@Localizer["Delete"]</a> }
+                </div>
+            </td>
+        </tr>
+        }
+    </tbody>
+</table>
+
+<div id="paginationArea">
+    @if (Model.TotalPages > 1)
+    {
+        <nav aria-label="Page navigation" class="mt-4">
+            <ul class="pagination justify-content-center">
+                @for (int i = 1; i <= Model.TotalPages; i++)
+                {
+                    <li class="page-item @(i == Model.CurrentPage ? "active" : "")">
+                        <a class="page-link" asp-action="Index" 
+                           asp-route-page="@i" 
+                           asp-route-searchString="@Model.SearchString" 
+                           asp-route-categoryId="@Model.SelectedCategoryId">@i</a>
+                    </li>
+                }
+            </ul>
+        </nav>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        const searchInput = document.getElementById('ajaxSearch');
+        const categorySelect = document.getElementById('categoryFilter');
+        const tableBody = document.getElementById('flowerTableBody');
+        const paginationArea = document.getElementById('paginationArea');
+        const isAdmin = @isAdmin.ToString().ToLower();
+        
+        const strEdit = '@Localizer["Edit"]';
+        const strInfo = '@Localizer["Info"]';
+        const strDelete = '@Localizer["Delete"]';
+        const strBuy = '@Localizer["Buy"]';
+
+        let debounceTimer;
+
+        const performSearch = () => {
+            const searchString = searchInput.value.trim();
+            const categoryId = categorySelect.value;
+
+            if (searchString === "" && categoryId === "") {
+                window.location.href = '/Flowers';
+                return;
+            }
+
+            fetch(`/Flowers/GetFlowersJson?searchString=${encodeURIComponent(searchString)}&categoryId=${categoryId}`)
+                .then(response => response.json())
+                .then(data => {
+                    tableBody.innerHTML = '';
+                    paginationArea.style.display = 'none';
+
+                    data.forEach(item => {
+                        const row = document.createElement('tr');
+                        row.innerHTML = `
+                            <td><span class="badge badge-sage text-white">${item.categoryName}</span></td>
+                            <td>${item.name}</td>
+                            <td class="text-cyan">$${item.price.toFixed(2)}</td>
+                            <td class="text-end">
+                                <div class="btn-group btn-group-sm">
+                                    ${isAdmin ? `<a href="/Flowers/Edit/${item.id}" class="btn btn-outline-primary">${strEdit}</a>` : ''}
+                                    <a href="/Flowers/Details/${item.id}" class="btn btn-outline-info">${strInfo}</a>
+                                    <a href="/Flowers/Buy/${item.id}" class="btn btn-outline-success">${strBuy}</a>
+                                    ${isAdmin ? `<a href="/Flowers/Delete/${item.id}" class="btn btn-outline-danger">${strDelete}</a>` : ''}
+                                </div>
+                            </td>
+                        `;
+                        tableBody.appendChild(row);
+                    });
+                });
+        };
+
+        searchInput.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(performSearch, 300);
+        });
+        categorySelect.addEventListener('change', performSearch);
+    </script>
+}

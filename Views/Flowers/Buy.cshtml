@@ -1,0 +1,23 @@
+@model FlowerStore.Models.Purchase
+@{ ViewData["Title"] = "Buy Flower"; }
+
+<div class="card p-4 mx-auto" style="max-width: 500px; background-color: var(--botanical-card); border: 1px solid #ECE9E2; border-radius: 12px;">
+    <h1 class="text-center" style="color: var(--botanical-dark-green);">Buy: @ViewBag.FlowerName</h1>
+    <hr />
+    <form asp-action="Buy">
+        <input type="hidden" asp-for="FlowerId" value="@ViewBag.FlowerId" />
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <div class="mb-3">
+            <label asp-for="Person" class="form-label">Customer Name</label>
+            <input asp-for="Person" class="form-control" />
+            <span asp-validation-for="Person" class="text-danger"></span>
+        </div>
+        <div class="mb-3">
+            <label asp-for="Address" class="form-label">Delivery Address</label>
+            <input asp-for="Address" class="form-control" />
+            <span asp-validation-for="Address" class="text-danger"></span>
+        </div>
+        <button type="submit" class="btn btn-primary w-100">Confirm Order</button>
+        <a asp-action="Index" class="btn btn-outline-secondary w-100 mt-2">Cancel</a>
+    </form>
+</div>

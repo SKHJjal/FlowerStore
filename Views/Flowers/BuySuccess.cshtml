@@ -1,0 +1,8 @@
+@model FlowerStore.Models.Purchase
+@{ ViewData["Title"] = "Order Confirmed"; }
+
+<div class="card p-5 text-center mx-auto" style="max-width: 500px; background-color: var(--botanical-card); border: 1px solid #ECE9E2; border-radius: 12px;">
+    <h1 style="color: var(--botanical-dark-green);">❤️ Order Confirmed!</h1>
+    <p class="card-text">Thank you, @Model.Person! Your flowers will be delivered to <strong>@Model.Address</strong> soon.</p>
+    <a asp-action="Index" class="btn btn-primary">Return to Catalog</a>
+</div>

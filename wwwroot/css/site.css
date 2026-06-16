@@ -1,0 +1,88 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Plus+Jakarta+Sans:wght@300;400;500&display=swap');
+
+:root {
+    --botanical-dark-green: #1E3F20;
+    --botanical-sage: #8DAA81;
+    --botanical-blush: #E5B299;
+    --botanical-bg: #FDFBF7;
+    --botanical-card: #FFFFFF;
+    --border-color: #ECE9E2;
+}
+
+body {
+    background-color: var(--botanical-bg);
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    color: var(--botanical-dark-green) !important;
+}
+
+h1, h2, h3, h4, h5, .navbar-brand {
+    font-family: 'Playfair Display', serif !important;
+    color: var(--botanical-dark-green) !important;
+}
+
+.nav-link, .btn, .table, .form-control, .form-select {
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+}
+
+.navbar {
+    background-color: var(--botanical-dark-green) !important;
+    padding: 1rem;
+}
+
+.navbar-brand, .nav-link {
+    color: #FDFBF7 !important;
+}
+
+.card {
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background-color: var(--botanical-card);
+}
+
+.btn-primary {
+    background-color: var(--botanical-dark-green);
+    border-color: var(--botanical-dark-green);
+}
+
+.btn-primary:hover {
+    background-color: var(--botanical-sage);
+    border-color: var(--botanical-sage);
+}
+
+.table {
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background-color: var(--botanical-card);
+}
+
+.table thead {
+    background-color: #f1f3ef;
+    color: var(--botanical-dark-green);
+}
+
+.table tbody tr:hover {
+    background-color: #f9f9f7;
+}
+
+.form-control, .form-select {
+    border: 1px solid var(--border-color);
+    background-color: var(--botanical-bg);
+}
+
+.form-control:focus, .form-select:focus {
+    box-shadow: 0 0 0 0.25rem rgba(141, 170, 129, 0.25);
+    border-color: var(--botanical-sage);
+}
+
+.badge-sage {
+    background-color: var(--botanical-sage);
+    color: white;
+}
+
+.bg-dark-green {
+    background-color: var(--botanical-dark-green) !important;
+}
+
+.text-dark-green {
+    color: var(--botanical-dark-green) !important;
+}

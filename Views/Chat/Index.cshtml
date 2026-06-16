@@ -1,0 +1,110 @@
+@using Microsoft.AspNetCore.Mvc.Localization
+@inject IViewLocalizer Localizer
+@model IEnumerable<FlowerStore.Models.ChatMessage>
+@{
+    ViewData["Title"] = Localizer["ChatTitle"];
+}
+
+<div class="container py-4">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card shadow border-0">
+                <div class="card-header bg-dark-green text-white">
+                    <h5 class="mb-0">@Localizer["ChatTitle"]</h5>
+                </div>
+                <div class="card-body">
+                    <div id="chatWindow" class="bg-light border rounded p-3 mb-3" style="height: 400px; overflow-y: auto;">
+                        <ul id="messagesList" class="list-unstyled">
+                            @foreach (var msg in Model)
+                            {
+                                <li class="mb-2 pb-1 border-bottom">
+                                    <strong class="text-dark-green me-2">@msg.User:</strong>
+                                    <span>@msg.Message</span>
+                                    <small class="text-muted d-block" style="font-size: 0.75rem;">@msg.Timestamp.ToString("g")</small>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+
+                    <div class="input-group">
+                        <input type="text" id="messageInput" class="form-control" placeholder="@Localizer["Placeholder"]" disabled />
+                        <button class="btn btn-primary" id="sendButton" disabled>@Localizer["Send"]</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <script>
+        "use strict";
+
+        const connection = new signalR.HubConnectionBuilder()
+            .withUrl("/chatHub")
+            .withAutomaticReconnect()
+            .build();
+
+        const sendBtn = document.getElementById("sendButton");
+        const msgInput = document.getElementById("messageInput");
+        const msgList = document.getElementById("messagesList");
+        const chatWindow = document.getElementById("chatWindow");
+
+        const appendMessage = (user, message, time) => {
+            const li = document.createElement("li");
+            li.className = "mb-2 pb-1 border-bottom";
+            
+            const userSpan = document.createElement("strong");
+            userSpan.className = "text-dark-green me-2";
+            userSpan.textContent = `${user}:`;
+
+            const textSpan = document.createElement("span");
+            textSpan.textContent = message;
+
+            const timeSmall = document.createElement("small");
+            timeSmall.className = "text-muted d-block";
+            timeSmall.style.fontSize = "0.75rem";
+            timeSmall.textContent = time;
+
+            li.appendChild(userSpan);
+            li.appendChild(textSpan);
+            li.appendChild(timeSmall);
+            msgList.appendChild(li);
+
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        };
+
+        connection.on("ReceiveMessage", (user, message) => {
+            appendMessage(user, message, new Date().toLocaleString());
+        });
+
+        connection.start().then(() => {
+            sendBtn.disabled = false;
+            msgInput.disabled = false;
+            msgInput.focus();
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }).catch(err => console.error(err.toString()));
+
+        const postMessage = () => {
+            const message = msgInput.value.trim();
+            if (message === "") return;
+
+            connection.invoke("SendMessage", message)
+                .then(() => msgInput.value = "")
+                .catch(err => console.error(err.toString()));
+        };
+
+        sendBtn.addEventListener("click", event => {
+            postMessage();
+            event.preventDefault();
+        });
+
+        msgInput.addEventListener("keypress", event => {
+            if (event.key === "Enter") {
+                postMessage();
+                event.preventDefault();
+            }
+        });
+    </script>
+}
